@@ -1,6 +1,6 @@
 # Herramientas
 
-moodle-mcp expone 31 herramientas. Las de alto nivel cubren los flujos frecuentes. Para el resto, `moodle_read` y `moodle_call` dan acceso a cualquier función del web service habilitada para tu cuenta.
+moodle-mcp expone 33 herramientas. Las de alto nivel cubren los flujos frecuentes. Para el resto, `moodle_read` y `moodle_call` dan acceso a cualquier función del web service habilitada para tu cuenta.
 
 Cada herramienta declara anotaciones MCP. Tu cliente puede aprobar automáticamente las de solo lectura (`read_only_hint`) y pedirte confirmación para las que modifican datos (`destructive_hint`).
 
@@ -13,6 +13,7 @@ Cada herramienta declara anotaciones MCP. Tu cliente puede aprobar automáticame
 | `course_updates_since` | `courseid: int`, `since: int` | `read_only_hint = true` | Consulta las actualizaciones o cambios producidos en los módulos de un curso desde un timestamp Unix epoch. |
 | `get_grades` | `courseid?: int` | `read_only_hint = true` | Obtiene el resumen de notas globales entre cursos o el desglose detallado de actividades evaluables de un curso específico. |
 | `upcoming_events` | `days?: int` | `read_only_hint = true` | Consulta las próximas fechas límites de entrega y eventos del calendario del estudiante (por defecto 14 días). |
+| `get_attendance` | `courseid?: int`, `cmid?: int` | `read_only_hint = true` | Resumen de asistencia por curso: sesiones registradas y totales, puntos y porcentajes. Sin parámetros revisa todos los cursos activos. Ver [Asistencia](#asistencia). |
 
 ## Tareas
 
@@ -20,6 +21,22 @@ Cada herramienta declara anotaciones MCP. Tu cliente puede aprobar automáticame
 |---|---|---|---|
 | `get_assignment` | `cmid?: int`, `assignid?: int` | `read_only_hint = true` | Consulta los detalles de una tarea: enunciado en Markdown, archivos de consigna, configuración de entrega, fechas límites y estado/calificación del alumno. |
 | `submit_assignment` | `cmid?: int`, `assignid?: int`, `files?: string[]`, `onlinetext?: string`, `onlinetext_format?: string`, `keep_existing_files?: bool`, `final?: bool` | `destructive_hint = true` | Guarda o envía una entrega de tarea con archivos locales y/o texto en línea, con opción de conservar archivos previos y envío definitivo a calificación. |
+| `edit_submission_files` **(beta)** | `cmid?: int`, `assignid?: int`, `add_files?: string[]`, `remove_files?: string[]`, `expected_timemodified?: int` | `destructive_hint = true` | Agrega o quita archivos concretos de una entrega, individual o grupal, y conserva los demás. Ver [Entregas grupales](#entregas-grupales-beta). |
+
+En una tarea grupal, `get_assignment` devuelve en `status` la entrega del grupo: sus archivos, `timemodified` y un bloque `team` con el grupo y los integrantes que aún deben confirmar el envío.
+
+### Entregas grupales (beta)
+
+> **Beta.** `edit_submission_files` todavía no se ha probado guardando una entrega grupal real. Revisa la entrega en Moodle después de usarla.
+
+Moodle guarda siempre el conjunto completo de archivos de la entrega y su API no tiene control de versión. Por eso `edit_submission_files`:
+
+1. Lee la entrega y aborta (`conflict`) si su `timemodified` no coincide con `expected_timemodified`, el valor que viste en `get_assignment`.
+2. Descarga los archivos que se conservan, incluidos los de otros integrantes, y los vuelve a subir junto con los nuevos.
+3. Vuelve a leer la entrega justo antes de guardar y aborta si cambió.
+4. Guarda, reenvía el texto en línea para no borrarlo y comprueba que la entrega quedó con los archivos esperados (`verified`).
+
+Entre la última comprobación y el guardado queda una ventana de pocos segundos que la API no permite cerrar. Si otro integrante guarda en ese momento, `verified` sale en `false` con un aviso. Para reemplazar un archivo, pon su nombre en `remove_files` y el nuevo en `add_files`. La herramienta no edita entregas con carpetas ni con imágenes incrustadas en el texto, y nunca envía a calificación.
 
 ## Cuestionarios
 
@@ -69,6 +86,10 @@ Cada herramienta declara anotaciones MCP. Tu cliente puede aprobar automáticame
 | `moodle_describe_function` | `name: string` | `read_only_hint = true` | Describe si una función está habilitada, si es de lectura y sugiere cómo inspeccionar parámetros requeridos. |
 | `moodle_read` | `function: string`, `params?: object` | `read_only_hint = true`, `open_world_hint = true` | Invoca una función del web service garantizando que sea de solo lectura. Rechaza funciones de mutación con error `invalid_arguments`. |
 | `moodle_call` | `function: string`, `params?: object` | `destructive_hint = true`, `open_world_hint = true` | Invoca cualquier función habilitada del web service (lectura o mutación). Utiliza un cliente con 0 reintentos si la función muta datos. |
+
+## Asistencia
+
+`get_attendance` usa el mismo resumen que muestra la app móvil de Moodle. Moodle no da a la cuenta del estudiante el registro por fecha (presente, ausente, justificado), así que `absences` siempre es `null` y `absences_available` es `false`: el asistente debe decir que el dato no está disponible, no que hay cero faltas. Si los estados de la asistencia no valen puntos (`0 / 0`), los porcentajes se omiten porque saldrían en 0 % sin significar inasistencia.
 
 ## Acciones definitivas
 
