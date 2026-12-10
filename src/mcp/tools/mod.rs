@@ -9,6 +9,7 @@ pub mod forums;
 pub mod generic;
 pub mod messaging;
 pub mod quiz;
+pub mod submission_edit;
 pub mod sync;
 
 /// Extrae mensajes o códigos de advertencia devueltos por Moodle en un array raíz o en el campo `warnings`.

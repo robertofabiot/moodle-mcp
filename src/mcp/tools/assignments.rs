@@ -102,6 +102,11 @@ pub struct AssignmentFile {
     pub filesize: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mimetype: Option<String>,
+    /// Carpeta del archivo dentro de la entrega; se omite si es la raíz ("/").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filepath: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timemodified: Option<i64>,
 }
 
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
@@ -111,8 +116,26 @@ pub struct AssignmentSubmissionStatus {
     pub cansubmit: bool,
     pub extensionduedate: Option<i64>,
     pub extensionduedate_iso: Option<String>,
+    /// Última modificación de la entrega (la del grupo si la tarea es grupal).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timemodified: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timemodified_iso: Option<String>,
     pub submitted_files: Vec<AssignmentFile>,
     pub submitted_text: Option<String>,
+    /// Datos del grupo cuando la tarea es una entrega grupal.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub team: Option<TeamSubmissionInfo>,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, Eq)]
+pub struct TeamSubmissionInfo {
+    /// Grupo dueño de la entrega compartida (0 si estás fuera de todo grupo).
+    pub groupid: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_name: Option<String>,
+    /// IDs de los integrantes que aún deben confirmar el envío, si la tarea lo exige.
+    pub members_who_need_to_submit: Vec<i64>,
 }
 
 #[derive(Debug, Serialize, Clone, PartialEq, Eq)]
@@ -169,9 +192,13 @@ struct AssignItem {
 }
 
 #[derive(Deserialize)]
-struct AssignFileRaw {
+pub(crate) struct AssignFileRaw {
     #[serde(default)]
     filename: Option<String>,
+    #[serde(default)]
+    filepath: Option<String>,
+    #[serde(default)]
+    timemodified: Option<i64>,
     #[serde(default)]
     fileurl: Option<String>,
     #[serde(default)]
@@ -193,7 +220,7 @@ struct AssignConfigRaw {
 }
 
 #[derive(Deserialize)]
-struct SubmissionStatusResponse {
+pub(crate) struct SubmissionStatusResponse {
     #[serde(default)]
     lastattempt: Option<SubmissionLastAttemptRaw>,
     #[serde(default)]
@@ -201,11 +228,15 @@ struct SubmissionStatusResponse {
 }
 
 #[derive(Deserialize)]
-struct SubmissionLastAttemptRaw {
+pub(crate) struct SubmissionLastAttemptRaw {
     #[serde(default)]
     submission: Option<SubmissionItemRaw>,
     #[serde(default)]
     teamsubmission: Option<SubmissionItemRaw>,
+    #[serde(default)]
+    submissiongroup: Option<i64>,
+    #[serde(default)]
+    submissiongroupmemberswhoneedtosubmit: Option<Vec<serde_json::Value>>,
     #[serde(default)]
     canedit: Option<bool>,
     #[serde(default)]
@@ -215,15 +246,17 @@ struct SubmissionLastAttemptRaw {
 }
 
 #[derive(Deserialize)]
-struct SubmissionItemRaw {
+pub(crate) struct SubmissionItemRaw {
     #[serde(default)]
     status: Option<String>,
+    #[serde(default)]
+    timemodified: Option<i64>,
     #[serde(default)]
     plugins: Option<Vec<SubmissionPluginRaw>>,
 }
 
 #[derive(Deserialize)]
-struct SubmissionPluginRaw {
+pub(crate) struct SubmissionPluginRaw {
     #[serde(rename = "type")]
     plugin_type: Option<String>,
     #[serde(default)]
@@ -233,15 +266,17 @@ struct SubmissionPluginRaw {
 }
 
 #[derive(Deserialize)]
-struct SubmissionFileAreaRaw {
+pub(crate) struct SubmissionFileAreaRaw {
     #[serde(default)]
     files: Option<Vec<AssignFileRaw>>,
 }
 
 #[derive(Deserialize)]
-struct SubmissionEditorFieldRaw {
+pub(crate) struct SubmissionEditorFieldRaw {
     #[serde(default)]
     text: Option<String>,
+    #[serde(default)]
+    format: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -348,6 +383,8 @@ fn parse_intro_files(assign: &AssignItem) -> Vec<AssignmentFile> {
                     fileurl: fileurl.clone(),
                     filesize: f.filesize,
                     mimetype: f.mimetype.clone(),
+                    filepath: None,
+                    timemodified: None,
                 });
             }
         }
@@ -364,6 +401,8 @@ fn parse_intro_files(assign: &AssignItem) -> Vec<AssignmentFile> {
                         fileurl: fileurl.clone(),
                         filesize: f.filesize,
                         mimetype: f.mimetype.clone(),
+                        filepath: None,
+                        timemodified: None,
                     });
                 }
             }
@@ -372,21 +411,91 @@ fn parse_intro_files(assign: &AssignItem) -> Vec<AssignmentFile> {
     intro_files
 }
 
-fn parse_submission_status(raw: &SubmissionStatusResponse) -> AssignmentSubmissionStatus {
+impl SubmissionStatusResponse {
+    /// La entrega vigente: la del grupo si la tarea es grupal, si no la individual.
+    pub(crate) fn effective(&self) -> Option<&SubmissionItemRaw> {
+        let la = self.lastattempt.as_ref()?;
+        la.teamsubmission.as_ref().or(la.submission.as_ref())
+    }
+
+    pub(crate) fn canedit(&self) -> bool {
+        self.lastattempt
+            .as_ref()
+            .and_then(|la| la.canedit)
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn is_team(&self) -> bool {
+        self.lastattempt
+            .as_ref()
+            .is_some_and(|la| la.teamsubmission.is_some())
+    }
+}
+
+impl SubmissionItemRaw {
+    pub(crate) fn timemodified(&self) -> Option<i64> {
+        self.timemodified.filter(|t| *t > 0)
+    }
+
+    /// Archivos del área de entrega (plugin "file").
+    pub(crate) fn files(&self) -> Vec<AssignmentFile> {
+        let mut out: Vec<AssignmentFile> = Vec::new();
+        let plugins = self.plugins.as_deref().unwrap_or_default();
+        for p in plugins
+            .iter()
+            .filter(|p| p.plugin_type.as_deref() == Some("file"))
+        {
+            for fa in p.fileareas.as_deref().unwrap_or_default() {
+                for f in fa.files.as_deref().unwrap_or_default() {
+                    if let (Some(filename), Some(fileurl)) = (&f.filename, &f.fileurl) {
+                        if out.iter().any(|e| e.fileurl == *fileurl) {
+                            continue;
+                        }
+                        out.push(AssignmentFile {
+                            filename: filename.clone(),
+                            fileurl: fileurl.clone(),
+                            filesize: f.filesize,
+                            mimetype: f.mimetype.clone(),
+                            filepath: f.filepath.clone().filter(|p| p != "/" && !p.is_empty()),
+                            timemodified: f.timemodified,
+                        });
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Texto en línea tal como lo devuelve Moodle (HTML ya formateado) y su formato.
+    pub(crate) fn onlinetext_html(&self) -> Option<(String, i64)> {
+        let plugins = self.plugins.as_deref().unwrap_or_default();
+        plugins
+            .iter()
+            .filter(|p| p.plugin_type.as_deref() == Some("onlinetext"))
+            .flat_map(|p| p.editorfields.as_deref().unwrap_or_default())
+            .find_map(|f| {
+                let text = f.text.as_deref()?;
+                (!text.trim().is_empty()).then(|| (text.to_string(), f.format.unwrap_or(1)))
+            })
+    }
+}
+
+pub(crate) fn parse_submission_status(
+    raw: &SubmissionStatusResponse,
+) -> AssignmentSubmissionStatus {
     let mut status = None;
     let mut canedit = false;
     let mut cansubmit = false;
     let mut extensionduedate = None;
     let mut extensionduedate_iso = None;
-    let mut submitted_files = Vec::new();
-    let mut submitted_text = None;
+    let mut team = None;
 
     if let Some(ref la) = raw.lastattempt {
         status = la
-            .submission
+            .teamsubmission
             .as_ref()
-            .and_then(|s| s.status.clone())
-            .or_else(|| la.teamsubmission.as_ref().and_then(|ts| ts.status.clone()));
+            .and_then(|ts| ts.status.clone())
+            .or_else(|| la.submission.as_ref().and_then(|s| s.status.clone()));
         canedit = la.canedit.unwrap_or(false);
         cansubmit = la.cansubmit.unwrap_or(false);
         if let Some(ext) = la.extensionduedate {
@@ -395,54 +504,23 @@ fn parse_submission_status(raw: &SubmissionStatusResponse) -> AssignmentSubmissi
                 extensionduedate_iso = format_epoch_iso(ext);
             }
         }
-
-        let submissions = [la.submission.as_ref(), la.teamsubmission.as_ref()];
-        for sub in submissions.into_iter().flatten() {
-            if let Some(ref plugins) = sub.plugins {
-                for p in plugins {
-                    let ptype = p.plugin_type.as_deref().unwrap_or("");
-                    if ptype == "file" {
-                        if let Some(ref fileareas) = p.fileareas {
-                            for fa in fileareas {
-                                if let Some(ref files) = fa.files {
-                                    for f in files {
-                                        if let (Some(filename), Some(fileurl)) =
-                                            (&f.filename, &f.fileurl)
-                                        {
-                                            if !submitted_files.iter().any(
-                                                |existing: &AssignmentFile| {
-                                                    existing.fileurl == *fileurl
-                                                },
-                                            ) {
-                                                submitted_files.push(AssignmentFile {
-                                                    filename: filename.clone(),
-                                                    fileurl: fileurl.clone(),
-                                                    filesize: f.filesize,
-                                                    mimetype: f.mimetype.clone(),
-                                                });
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } else if ptype == "onlinetext" && submitted_text.is_none() {
-                        if let Some(ref fields) = p.editorfields {
-                            for f in fields {
-                                if let Some(ref text) = f.text {
-                                    if !text.trim().is_empty() {
-                                        submitted_text =
-                                            Some(html_to_markdown(text).trim().to_string());
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        if la.teamsubmission.is_some() {
+            team = Some(TeamSubmissionInfo {
+                groupid: la.submissiongroup,
+                group_name: None,
+                members_who_need_to_submit: la
+                    .submissiongroupmemberswhoneedtosubmit
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(|v| v.as_i64().or_else(|| v.get("id")?.as_i64()))
+                    .collect(),
+            });
         }
     }
+
+    let effective = raw.effective();
+    let timemodified = effective.and_then(SubmissionItemRaw::timemodified);
 
     AssignmentSubmissionStatus {
         status,
@@ -450,8 +528,13 @@ fn parse_submission_status(raw: &SubmissionStatusResponse) -> AssignmentSubmissi
         cansubmit,
         extensionduedate,
         extensionduedate_iso,
-        submitted_files,
-        submitted_text,
+        timemodified,
+        timemodified_iso: timemodified.and_then(format_epoch_iso),
+        submitted_files: effective.map(SubmissionItemRaw::files).unwrap_or_default(),
+        submitted_text: effective
+            .and_then(SubmissionItemRaw::onlinetext_html)
+            .map(|(html, _)| html_to_markdown(&html).trim().to_string()),
+        team,
     }
 }
 
@@ -597,7 +680,15 @@ impl MoodleMcp {
             Err(e) => return self.ctx.tool_error_from_moodle(&e, Some(&creds)),
         };
 
-        let status = parse_submission_status(&status_resp);
+        let mut status = parse_submission_status(&status_resp);
+        if let Some(team) = status.team.as_mut() {
+            if let Some(groupid) = team.groupid.filter(|g| *g > 0) {
+                team.group_name = self
+                    .ctx
+                    .group_name(&creds, module_ref.course, groupid)
+                    .await;
+            }
+        }
         let (grade, feedback_markdown) = parse_grade_and_feedback(&status_resp);
 
         let intro_files = parse_intro_files(&assign);

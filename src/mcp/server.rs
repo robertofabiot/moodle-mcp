@@ -24,6 +24,7 @@ impl MoodleMcp {
                 + Self::courses_router()
                 + Self::assignments_router()
                 + Self::attendance_router()
+                + Self::submission_edit_router()
                 + Self::quiz_router()
                 + Self::forums_router()
                 + Self::messaging_router(),
