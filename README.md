@@ -37,9 +37,9 @@ Funciona con cualquier Moodle que tenga habilitados los servicios web móviles, 
 
 | Área | Qué cubre |
 |---|---|
-| **Cursos y notas** | Temarios, cambios recientes, calificaciones con retroalimentación y próximas fechas de entrega. |
+| **Cursos y notas** | Temarios, cambios recientes, calificaciones con retroalimentación, resumen de asistencia y próximas fechas de entrega. |
 | **Archivos** | Descarga y lectura de PDF, Word, PowerPoint, HTML e imágenes con `moodle_view`. Réplica incremental de un curso completo en tu disco. |
-| **Tareas** | Enunciados, requisitos y estado. Entregas con archivos o texto, como borrador o definitivas. |
+| **Tareas** | Enunciados, requisitos y estado, también de entregas grupales. Entregas con archivos o texto, como borrador o definitivas. Edición de archivos de una entrega grupal (beta). |
 | **Cuestionarios** | Reglas e historial de intentos. Inicio, respuesta, envío y revisión. |
 | **Foros y mensajes** | Lectura de discusiones y conversaciones. Respuestas, temas nuevos y mensajes privados. |
 | **API completa** | Cualquier otra función del web service habilitada para tu cuenta. |
@@ -82,7 +82,7 @@ Los detalles de privacidad, el almacén de credenciales y las variables de entor
 | Guía | Contenido |
 |---|---|
 | [Clientes](guia/clientes.md) | Configuración de Claude Code, Claude Desktop, Cursor, Codex, Antigravity y otros sitios Moodle. |
-| [Herramientas](guia/herramientas.md) | Las 31 herramientas, sus parámetros y anotaciones. |
+| [Herramientas](guia/herramientas.md) | Las 33 herramientas, sus parámetros y anotaciones. |
 | [Configuración](guia/configuracion.md) | Sesión, credenciales, variables de entorno, privacidad y alcance. |
 | [Desarrollo](guia/desarrollo.md) | Estructura del código, pruebas y publicación de versiones. |
 | [Marca](guia/marca.md) | Logo, colores y tipografía. |
